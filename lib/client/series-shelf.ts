@@ -4,7 +4,7 @@ import { bookEditionKey, normalizeBookType } from "../domain/book-type.ts";
 import { editionLanguage } from "../domain/series-detail.ts";
 import { isRevisedEditionOf } from "../domain/title-normalization.ts";
 import {
-  matchRelease,
+  createReleaseMatcher,
   publisherKey,
   releaseSingleVolume,
   seriesGaps,
@@ -78,6 +78,7 @@ export function missingShelfVolumes(
         return [{ item, detailKey: volume.key }];
       }),
   ];
+  const matchRelease = createReleaseMatcher(owned);
   for (const { item, detailKey } of candidates) {
     if (
       !releaseSingleVolume(item) ||
@@ -86,7 +87,7 @@ export function missingShelfVolumes(
       isRevisedEditionOf(item.title, series)
     )
       continue;
-    const match = matchRelease(item, owned);
+    const match = matchRelease(item);
     if (match.owned.length || match.possible.length || !match.series.length)
       continue;
     const book = {

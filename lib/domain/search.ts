@@ -305,17 +305,26 @@ export function groupSearchResults(
   results: SearchResult[],
 ): SearchResultGroup[] {
   const groups = new Map<string, SearchResultGroup>();
+  const bySeries = new Map<string, SearchResultGroup[]>();
   for (const item of results) {
     const title = item.librarySeries || item.series || item.title;
+    const series = item.kind === "title" ? catalogSeriesKey(title) : "";
     const id =
       item.kind === "title"
         ? JSON.stringify([
-            catalogSeriesKey(title),
+            series,
             publisherKey(item.publisher),
             bookEditionKey(item),
           ])
         : item.id;
-    if (!groups.has(id)) groups.set(id, { id, title, items: [] });
+    if (!groups.has(id)) {
+      const group: SearchResultGroup = { id, title, items: [] };
+      groups.set(id, group);
+      if (item.kind === "title") {
+        if (!bySeries.has(series)) bySeries.set(series, []);
+        bySeries.get(series).push(group);
+      }
+    }
     groups.get(id)!.items.push(item);
   }
   // Some stores omit the publisher/format, or omit the language suffix. Attach
@@ -327,7 +336,6 @@ export function groupSearchResults(
         (right) =>
           left.kind === "title" &&
           right.kind === "title" &&
-          catalogSeriesKey(a.title) === catalogSeriesKey(b.title) &&
           (!left.publisher ||
             !right.publisher ||
             publisherKey(left.publisher) === publisherKey(right.publisher)) &&
@@ -335,24 +343,28 @@ export function groupSearchResults(
       ),
     );
   const removed = new Set<SearchResultGroup>();
-  for (const group of grouped) {
-    if (removed.has(group)) continue;
-    const matches = grouped.filter(
-      (other) =>
-        other !== group &&
-        !removed.has(other) &&
-        compatible(group, other) &&
-        grouped.every(
-          (competing) =>
-            removed.has(competing) ||
-            !compatible(other, competing) ||
-            compatible(group, competing),
-        ),
-    );
-    if (!matches.every((a) => matches.every((b) => compatible(a, b)))) continue;
-    for (const other of matches) {
-      group.items.push(...other.items);
-      removed.add(other);
+  for (const candidates of bySeries.values()) {
+    if (candidates.length < 2) continue;
+    for (const group of candidates) {
+      if (removed.has(group)) continue;
+      const matches = candidates.filter(
+        (other) =>
+          other !== group &&
+          !removed.has(other) &&
+          compatible(group, other) &&
+          candidates.every(
+            (competing) =>
+              removed.has(competing) ||
+              !compatible(other, competing) ||
+              compatible(group, competing),
+          ),
+      );
+      if (!matches.every((a) => matches.every((b) => compatible(a, b))))
+        continue;
+      for (const other of matches) {
+        group.items.push(...other.items);
+        removed.add(other);
+      }
     }
   }
   // Preserve relevance between groups, but put each series' volumes in order.

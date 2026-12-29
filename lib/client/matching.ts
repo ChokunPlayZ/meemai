@@ -155,31 +155,55 @@ export function missingSummary(groups: { missing: number }[]) {
   );
 }
 
+function catalogKey(publisherId: string, series: string) {
+  return publisherId + ":" + releaseSeriesKey(series);
+}
+
+function indexBooks<T extends MatchBook>(books: T[]) {
+  const byIsbn = new Map<string, T[]>();
+  const bySeries = new Map<string, T[]>();
+  function add(index: Map<string, T[]>, key: string, book: T) {
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(book);
+  }
+  for (const book of books) {
+    const isbn = canonical(book.isbn);
+    if (isbn) add(byIsbn, isbn, book);
+    add(bySeries, catalogKey(publisherKey(book.publisher), book.series), book);
+  }
+  return { byIsbn, bySeries };
+}
+
+// Reuse the index for a batch of listings from the same shelf snapshot.
+export function createReleaseMatcher<T extends MatchBook>(books: T[]) {
+  const { byIsbn, bySeries } = indexBooks(books);
+  return (item: MatchRelease) => {
+    const owned = byIsbn.get(canonical(item.isbn))?.slice() ?? [];
+    const key = catalogKey(item.publisherId, item.catalogSeries || item.series);
+    const edition = item.type && bookEditionKey(item);
+    const series = (bySeries.get(key) ?? []).filter(
+      (book) => !edition || bookEditionKey(book) === edition,
+    );
+    const possible =
+      releaseSingleVolume(item) &&
+      (!item.catalogVariant ||
+        releaseSeriesKey(item.series) === releaseSeriesKey(item.catalogSeries))
+        ? series.filter(
+            (b) =>
+              b.volume !== "" &&
+              b.volume !== null &&
+              Number(b.volume) === Number(item.volume),
+          )
+        : [];
+    return { owned, series, possible };
+  };
+}
+
 export function matchRelease<T extends MatchBook>(
   item: MatchRelease,
   books: T[],
 ) {
-  const isbn = canonical(item.isbn);
-  const owned = isbn ? books.filter((b) => canonical(b.isbn) === isbn) : [];
-  const series = books.filter(
-    (b) =>
-      releaseSeriesKey(b.series) ===
-        releaseSeriesKey(item.catalogSeries || item.series) &&
-      publisherKey(b.publisher) === item.publisherId &&
-      (!item.type || bookEditionKey(b) === bookEditionKey(item)),
-  );
-  const possible =
-    releaseSingleVolume(item) &&
-    (!item.catalogVariant ||
-      releaseSeriesKey(item.series) === releaseSeriesKey(item.catalogSeries))
-      ? series.filter(
-          (b) =>
-            b.volume !== "" &&
-            b.volume !== null &&
-            Number(b.volume) === Number(item.volume),
-        )
-      : [];
-  return { owned, series, possible };
+  return createReleaseMatcher(books)(item);
 }
 
 export function discoverTitles<T extends Release>(
@@ -187,12 +211,11 @@ export function discoverTitles<T extends Release>(
   owned: MatchBook[],
   aliases: CatalogAlias[] = [],
 ) {
+  if (!items.length) return [];
   const groups = new Map<string, T[]>();
   for (const item of items) {
     const key =
-      item.publisherId +
-      ":" +
-      releaseSeriesKey(item.series) +
+      catalogKey(item.publisherId, item.series) +
       (["yenpress", "firstpage", "dexpress", "lilyhouse", "kodansha"].includes(
         item.publisherId,
       )
@@ -211,33 +234,31 @@ export function discoverTitles<T extends Release>(
         : item.special
           ? 4
           : 2;
+  const { byIsbn, bySeries } = indexBooks(owned);
+  const alternateTitles = new Map<string, string[]>();
+  for (const alias of aliases) {
+    const key = catalogKey(alias.publisherId, alias.title);
+    if (!alternateTitles.has(key)) alternateTitles.set(key, []);
+    alternateTitles.get(key).push(catalogKey(alias.publisherId, alias.series));
+  }
+  function alreadyOwned(item: T) {
+    if (byIsbn.has(canonical(item.isbn))) return true;
+    const key = catalogKey(item.publisherId, item.series);
+    const edition =
+      item.type &&
+      ["firstpage", "dexpress", "lilyhouse", "kodansha"].includes(
+        item.publisherId,
+      )
+        ? bookEditionKey(item)
+        : "";
+    const matches = (title: string) =>
+      bySeries
+        .get(title)
+        ?.some((book) => !edition || bookEditionKey(book) === edition);
+    return matches(key) || alternateTitles.get(key)?.some(matches);
+  }
   return [...groups.values()]
-    .filter(
-      (list) =>
-        !owned.some((book) =>
-          list.some(
-            (item) =>
-              (canonical(item.isbn) &&
-                canonical(item.isbn) === canonical(book.isbn)) ||
-              (publisherKey(book.publisher) === item.publisherId &&
-                (!["firstpage", "dexpress", "lilyhouse", "kodansha"].includes(
-                  item.publisherId,
-                ) ||
-                  !item.type ||
-                  bookEditionKey(book) === bookEditionKey(item)) &&
-                (releaseSeriesKey(book.series) ===
-                  releaseSeriesKey(item.series) ||
-                  aliases.some(
-                    (alias) =>
-                      alias.publisherId === item.publisherId &&
-                      releaseSeriesKey(alias.series) ===
-                        releaseSeriesKey(book.series) &&
-                      releaseSeriesKey(alias.title) ===
-                        releaseSeriesKey(item.series),
-                  ))),
-          ),
-        ),
-    )
+    .filter((list) => !list.some(alreadyOwned))
     .map((list) => {
       list.sort(
         (a, b) =>

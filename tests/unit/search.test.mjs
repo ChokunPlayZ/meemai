@@ -744,3 +744,21 @@ test("superseded searches never publish late responses or start queued sources",
   assert.equal(updates.length, 1);
   assert.deepEqual(calls, ["one", "two", "three"]);
 });
+
+test("grouping interleaved series preserves relevance and orders volumes within each series", () => {
+  const items = [
+    result("Moon 2", { series: "Moon", volume: 2 }),
+    result("Sun 2", { series: "Sun", volume: 2 }),
+    result("Moon 1", { series: "Moon", publisher: "" }),
+    result("Sun 1", { series: "Sun", publisher: "" }),
+  ];
+  assert.deepEqual(
+    groupSearchResults(items).map((group) =>
+      group.items.map((item) => item.title),
+    ),
+    [
+      ["Moon 1", "Moon 2"],
+      ["Sun 1", "Sun 2"],
+    ],
+  );
+});

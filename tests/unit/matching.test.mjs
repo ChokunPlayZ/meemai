@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { releaseItem, parseCatalog } from "../../lib/domain.ts";
 
 import {
+  createReleaseMatcher,
+  discoverTitles,
   seriesGaps,
   matchRelease,
   releaseSingleVolume,
@@ -134,5 +136,40 @@ test("real Phoenix single-volume editions match while multi-volume sets and revi
       { ...shelf, series: revised.catalogSeries, volume: revised.volume },
     ]).releaseMatches(revised).possible.length,
     0,
+  );
+});
+
+test("batch matching keeps duplicate ISBN copies separate from edition matches", () => {
+  const copy = { ...shelf, isbn: "0-306-40615-2", series: "Other" };
+  const second = { ...copy, isbn: "9780306406157" };
+  const match = createReleaseMatcher([copy, shelf, second]);
+  const listing = { ...item(), isbn: second.isbn };
+  const first = match(listing);
+  assert.deepEqual(first.owned, [copy, second]);
+  assert.deepEqual(first.possible, [shelf]);
+  first.owned.pop();
+  assert.deepEqual(match(listing).owned, [copy, second]);
+  assert.deepEqual(match(item()).owned, []);
+});
+
+test("discovery aliases respect publisher and edition and only link directly", () => {
+  const book = { ...shelf, publisher: "First Page", series: "Local" };
+  const listing = { ...item(), publisherId: "firstpage", series: "Original" };
+  const alias = {
+    publisherId: "firstpage",
+    series: "Local",
+    title: "Original",
+  };
+  const discover = (...aliases) => discoverTitles([listing], [book], aliases);
+  assert.equal(discover(alias).length, 0);
+  assert.equal(discover({ ...alias, publisherId: "phoenix" }).length, 1);
+  assert.equal(
+    discover({ ...alias, title: "B" }, { ...alias, series: "B" }).length,
+    1,
+  );
+  assert.equal(
+    discoverTitles([listing], [{ ...book, type: "Light novel" }], [alias])
+      .length,
+    1,
   );
 });

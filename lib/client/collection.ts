@@ -38,7 +38,7 @@ import {
   releaseSingleVolume,
   publisherKey,
   seriesGaps,
-  matchRelease,
+  createReleaseMatcher,
   discoverTitles,
 } from "./matching.ts";
 // Collection controller. Talks only to this app’s same-origin Next.js API.
@@ -2031,8 +2031,14 @@ export function mountCollection({
     }
     return wrapper;
   }
+  let indexedBooks: StoredBook[];
+  let match: ReturnType<typeof createReleaseMatcher<StoredBook>>;
   function releaseMatches(item) {
-    return matchRelease(item, state.data.books);
+    if (indexedBooks !== state.data.books) {
+      indexedBooks = state.data.books;
+      match = createReleaseMatcher(indexedBooks);
+    }
+    return match(item);
   }
   async function loadReleases(refresh = false) {
     if (!state.data || state.releasesLoading) return;

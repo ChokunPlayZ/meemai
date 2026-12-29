@@ -4,7 +4,7 @@ import { bookEditionKey, normalizeBookType } from "../domain/book-type.ts";
 import type { Release } from "../types.ts";
 import {
   matchingBookType,
-  matchRelease,
+  createReleaseMatcher,
   publisherKey,
   releaseSingleVolume,
   seriesGaps,
@@ -69,7 +69,13 @@ function withoutVolumes(ranges: [number, number][], volumes: number[]) {
 export function collectionMissing<T extends MatchBook>(
   books: T[],
   catalogs: MissingCatalog[],
+  matchRelease = createReleaseMatcher(books),
 ) {
+  const bySeries = new Map<string, MissingCatalog[]>();
+  for (const catalog of catalogs) {
+    if (!bySeries.has(catalog.series)) bySeries.set(catalog.series, []);
+    bySeries.get(catalog.series).push(catalog);
+  }
   const series = new Map<string, T[]>();
   for (const book of books) {
     const name = book.series.trim() || "Untitled series";
@@ -87,9 +93,8 @@ export function collectionMissing<T extends MatchBook>(
           const covered: number[] = [];
           const ownedVolumes = new Set<number>();
           const seen = new Set<string>();
-          for (const catalog of catalogs) {
+          for (const catalog of bySeries.get(series) ?? []) {
             if (
-              catalog.series !== series ||
               catalog.publisherId !== publisherKey(edition.publisher) ||
               normalizeBookType(catalog.type) !==
                 normalizeBookType(edition.type)
@@ -111,7 +116,7 @@ export function collectionMissing<T extends MatchBook>(
               const volume = Number(item.volume);
               // Listings also cover shelf gaps when an owned ISBN lacks a volume number.
               covered.push(volume);
-              const match = matchRelease(item, books);
+              const match = matchRelease(item);
               if (match.owned.length || match.possible.length) {
                 ownedVolumes.add(volume);
                 volumes.delete(volume);
@@ -152,13 +157,13 @@ export function collectionMissing<T extends MatchBook>(
     .sort((a, b) => a.series.localeCompare(b.series));
 }
 
-export function catalogReviewCount(
+export function needsCatalogReview(
   catalog: MissingCatalog,
-  books: MatchBook[],
+  matchRelease: ReturnType<typeof createReleaseMatcher>,
 ) {
-  return (catalog.feed?.items || []).filter((source) => {
+  return (catalog.feed?.items || []).some((source) => {
     const item = { ...source, catalogSeries: catalog.series };
-    const match = matchRelease(item, books);
+    const match = matchRelease(item);
     return (
       !match.owned.length &&
       !match.possible.length &&
@@ -168,5 +173,5 @@ export function catalogReviewCount(
         (matchingBookType(source.type) !== matchingBookType(catalog.type) &&
           source.type.split(" (")[0] === catalog.type.split(" (")[0]))
     );
-  }).length;
+  });
 }

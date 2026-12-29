@@ -1,12 +1,12 @@
 import { $, node, number } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { createInfiniteList } from "./infinite-list.ts";
-import { seriesGaps, publisherKey } from "./matching.ts";
+import { createReleaseMatcher, seriesGaps, publisherKey } from "./matching.ts";
 import {
   collectionMissing,
   missingCatalogSpecs,
   missingCatalogKey,
-  catalogReviewCount,
+  needsCatalogReview,
   type MissingCatalog,
 } from "./missing-catalogs.ts";
 import { PUBLISHERS } from "../domain/constants.ts";
@@ -70,14 +70,17 @@ export function createMissingBrowser({
       }
     }
     const pending = checks.some((check) => !check.feed);
-    const incomplete = checks.filter(
-      (check) =>
-        check.feed &&
-        (check.feed.error ||
-          check.feed.stale ||
-          check.feed.needsSelection ||
-          !check.feed.complete ||
-          catalogReviewCount(check, books)),
+    const matchRelease = createReleaseMatcher(books);
+    const incomplete = new Set(
+      checks.filter(
+        (check) =>
+          check.feed &&
+          (check.feed.error ||
+            check.feed.stale ||
+            check.feed.needsSelection ||
+            !check.feed.complete ||
+            needsCatalogReview(check, matchRelease)),
+      ),
     );
     $("refreshMissingCatalogs").disabled = !!running || !checks.length;
     $("refreshMissingCatalogs").textContent = t(
@@ -94,8 +97,8 @@ export function createMissingBrowser({
           : t("{count} publisher catalogs checked", {
               count: number(checks.length),
             }),
-      incomplete.length
-        ? t("{count} need attention", { count: number(incomplete.length) })
+      incomplete.size
+        ? t("{count} need attention", { count: number(incomplete.size) })
         : "",
       unsupported.size
         ? t("{count} editions have no supported catalog source", {
@@ -108,7 +111,7 @@ export function createMissingBrowser({
     $("missingCoverage").hidden = !books.length;
     $("missingCoverageSummary").textContent =
       t("Catalog coverage") +
-      (incomplete.length ? " · " + t("Checks need attention") : "");
+      (incomplete.size ? " · " + t("Checks need attention") : "");
     const coverage = $("missingCoverageList");
     coverage.replaceChildren();
     for (const check of checks) {
@@ -119,7 +122,7 @@ export function createMissingBrowser({
           ? "Choose a catalog on the series page"
           : feed.error || feed.stale || !feed.complete
             ? "Catalog check incomplete · Showing available listings"
-            : catalogReviewCount(check, books)
+            : incomplete.has(check)
               ? "Check other editions on the series page"
               : "Catalog checked";
       const entry = node("li");
@@ -156,17 +159,18 @@ export function createMissingBrowser({
     }
 
     const search = $("missingSearch").value.trim().toLocaleLowerCase();
-    const groups = collectionMissing(books, checks).filter((group) =>
-      [
-        group.series,
-        ...group.editions.flatMap((edition) => [
-          edition.type,
-          edition.publisher,
-        ]),
-      ]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(search),
+    const groups = collectionMissing(books, checks, matchRelease).filter(
+      (group) =>
+        [
+          group.series,
+          ...group.editions.flatMap((edition) => [
+            edition.type,
+            edition.publisher,
+          ]),
+        ]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(search),
     );
     if ($("missingSort").value === "missing")
       groups.sort(
@@ -303,7 +307,7 @@ export function createMissingBrowser({
     if (!groups.length) {
       const empty = node("div", "empty");
       const checking = pending || !!running;
-      const partial = incomplete.length || unsupported.size;
+      const partial = incomplete.size || unsupported.size;
       empty.append(
         node(
           "h2",
