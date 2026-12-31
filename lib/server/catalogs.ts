@@ -639,6 +639,13 @@ export function createCatalogService(
         }
       }
     }
+    // Stores list gift variants without an ISBN beside the ordinary volume. The
+    // recorded ISBN already identifies the owned book, so this is not ambiguous.
+    const requestedIsbn = canonicalIsbn(request.isbn);
+    const exact = requestedIsbn
+      ? matches.filter((item) => canonicalIsbn(item.isbn) === requestedIsbn)
+      : [];
+    if (exact.length) matches = exact;
     const identities = new Set(
       matches.map((item) =>
         JSON.stringify([

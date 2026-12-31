@@ -51,7 +51,11 @@ export function kinokuniyaBook(html: string, isbn: string) {
     volume,
     // This multilingual store's titles alone do not establish the edition language.
     type: "",
-    publisher: fields.get("publisher") || names(product.brand),
+    // Some products carry the shop's numeric vendor ID instead of a name.
+    publisher:
+      [fields.get("publisher"), names(product.brand)].find((name) =>
+        /\p{L}/u.test(name || ""),
+      ) || "",
     authors: [...authors].filter(Boolean).join(", "),
     releaseDate: fields.get("publication date") || "",
     pageCount: parsePageCount(fields.get("pages")),

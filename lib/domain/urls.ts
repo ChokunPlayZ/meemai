@@ -288,7 +288,7 @@ export function publisherKey(name) {
   if (/^(?:lilyhouse|lillyhouse|ลิลลี่เฮ้าส์|ลิลลีเฮาส์)$/.test(key))
     return "lilyhouse";
   if (
-    /^(?:dexpress|dex|เดกซ์เพรส|เดกซ์เพรสส์|เด็กซ์เพรส|เด็กซ์เพรสส์)$/.test(key)
+    /dexpress|^(?:dex|เดกซ์เพรส|เดกซ์เพรสส์|เด็กซ์เพรส|เด็กซ์เพรสส์)$/.test(key)
   )
     return "dexpress";
   if (/luckpim|รักพิมพ์/.test(key)) return "luckpim";

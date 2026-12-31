@@ -65,7 +65,7 @@ export function publisherKey(name: string) {
   if (/^(?:lilyhouse|lillyhouse|ลิลลี่เฮ้าส์|ลิลลีเฮาส์)$/.test(key))
     return "lilyhouse";
   if (
-    /^(?:dexpress|dex|เดกซ์เพรส|เดกซ์เพรสส์|เด็กซ์เพรส|เด็กซ์เพรสส์)$/.test(key)
+    /dexpress|^(?:dex|เดกซ์เพรส|เดกซ์เพรสส์|เด็กซ์เพรส|เด็กซ์เพรสส์)$/.test(key)
   )
     return "dexpress";
   if (/luckpim|รักพิมพ์/.test(key)) return "luckpim";
@@ -82,16 +82,40 @@ export function publisherKey(name: string) {
   return key;
 }
 
+// Imports and incomplete lookups can leave some volumes without a publisher.
+// Use the edition's only recorded publisher, but never choose between several.
+// Names without letters are store vendor IDs saved by earlier lookups.
+export function publisherResolver(books: MatchBook[]) {
+  const recorded = (book: MatchBook) => /\p{L}/u.test(book.publisher || "");
+  const editionKey = (book: MatchBook) =>
+    JSON.stringify([book.series.trim(), bookEditionKey(book)]);
+  const editions = new Map<string, Map<string, string>>();
+  for (const book of books) {
+    if (!recorded(book)) continue;
+    const publisher = publisherKey(book.publisher);
+    const key = editionKey(book);
+    if (!editions.has(key)) editions.set(key, new Map());
+    const names = editions.get(key);
+    if (!names.has(publisher)) names.set(publisher, book.publisher);
+  }
+  return (book: MatchBook) => {
+    if (recorded(book)) return book.publisher;
+    const names = editions.get(editionKey(book));
+    return names?.size === 1 ? [...names.values()][0] : book.publisher;
+  };
+}
+
 export function seriesGaps<T extends MatchBook>(books: T[]) {
+  const publisherOf = publisherResolver(books);
   const editions = new Map<
     string,
     { type: string; publisher: string; books: T[] }
   >();
   books.forEach((b) => {
     const type = matchingBookType(b.type),
-      key = JSON.stringify([bookEditionKey(b), publisherKey(b.publisher)]);
-    if (!editions.has(key))
-      editions.set(key, { type, publisher: b.publisher, books: [] });
+      publisher = publisherOf(b),
+      key = JSON.stringify([bookEditionKey(b), publisherKey(publisher)]);
+    if (!editions.has(key)) editions.set(key, { type, publisher, books: [] });
     editions.get(key).books.push(b);
   });
   return [...editions.values()].map((edition) => {
@@ -160,6 +184,7 @@ function catalogKey(publisherId: string, series: string) {
 }
 
 function indexBooks<T extends MatchBook>(books: T[]) {
+  const publisherOf = publisherResolver(books);
   const byIsbn = new Map<string, T[]>();
   const bySeries = new Map<string, T[]>();
   function add(index: Map<string, T[]>, key: string, book: T) {
@@ -169,7 +194,11 @@ function indexBooks<T extends MatchBook>(books: T[]) {
   for (const book of books) {
     const isbn = canonical(book.isbn);
     if (isbn) add(byIsbn, isbn, book);
-    add(bySeries, catalogKey(publisherKey(book.publisher), book.series), book);
+    add(
+      bySeries,
+      catalogKey(publisherKey(publisherOf(book)), book.series),
+      book,
+    );
   }
   return { byIsbn, bySeries };
 }

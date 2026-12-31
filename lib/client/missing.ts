@@ -1,7 +1,12 @@
 import { $, node, number } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { createInfiniteList } from "./infinite-list.ts";
-import { createReleaseMatcher, seriesGaps, publisherKey } from "./matching.ts";
+import {
+  createReleaseMatcher,
+  publisherKey,
+  publisherResolver,
+  seriesGaps,
+} from "./matching.ts";
 import {
   collectionMissing,
   missingCatalogSpecs,
@@ -56,16 +61,14 @@ export function createMissingBrowser({
       string,
       { series: string; type: string; publisher: string }
     >();
+    const publisherOf = publisherResolver(books);
     for (const book of books) {
-      if (
-        !PUBLISHERS.some(
-          (publisher) => publisher.id === publisherKey(book.publisher),
-        )
-      ) {
+      const publisher = publisherOf(book);
+      if (!PUBLISHERS.some(({ id }) => id === publisherKey(publisher))) {
         const series = book.series.trim() || "Untitled series";
         unsupported.set(
-          JSON.stringify([series, book.type, publisherKey(book.publisher)]),
-          { series, type: book.type, publisher: book.publisher },
+          JSON.stringify([series, book.type, publisherKey(publisher)]),
+          { series, type: book.type, publisher },
         );
       }
     }

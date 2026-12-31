@@ -117,7 +117,7 @@ export function missingShelfVolumes(
       const book = {
         series,
         type: template.type,
-        publisher: template.publisher,
+        publisher: edition.publisher,
         edition: bookEditionKey(template),
         volume: from,
         isbn: "",
@@ -131,7 +131,7 @@ export function missingShelfVolumes(
         .filter(
           ({ book }) =>
             bookEditionKey(book) === bookEditionKey(template) &&
-            publisherKey(book.publisher) === publisherKey(template.publisher),
+            publisherKey(book.publisher) === publisherKey(edition.publisher),
         )
         .map(({ book }) => Number(book.volume))
         .filter(
