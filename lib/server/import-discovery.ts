@@ -9,6 +9,8 @@ export type ImportDiscoveryBatch = {
   firstRow: number;
   lastRow: number;
   afterRow: number;
+  // Restore only books that still have no publisher.
+  publisherOnly?: boolean;
 };
 
 export function createImportDiscovery(
@@ -60,7 +62,12 @@ export function createImportDiscovery(
           for (const warning of result.warnings) warnings.add(warning);
           details = result.details;
           // Ambiguous formats/editions and stale fallbacks are never auto-confirmed.
-          if (result.needsSelection || result.stale) continue;
+          // A recorded ISBN still identifies the exact book, so it is looked up
+          // directly instead of leaving the publisher blank forever.
+          if (result.needsSelection || result.stale) {
+            if (!canonicalIsbn(book.isbn)) continue;
+            details = undefined;
+          }
         }
         const isbn = canonicalIsbn(book.isbn);
         if (!details && isbn) {

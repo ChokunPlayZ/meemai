@@ -1535,14 +1535,60 @@ export async function openStore(
         return id;
       });
     },
+    // Libraries imported from a portable export carry no publishers, and the
+    // one-time import discovery may have failed for some rows. Queue one bounded
+    // repair per account per day so the missing-volume detector can find catalogs.
+    async enqueuePublisherRepair(rows: number[]) {
+      const ids = rows.filter(Number.isSafeInteger);
+      if (!ids.length) return "";
+      return transaction(async () => {
+        const key = digest(
+          JSON.stringify([
+            users.current().id,
+            "repairPublishers",
+            new Date().toISOString().slice(0, 10),
+          ]),
+        );
+        const previous = await get(
+          "SELECT id FROM scrape_jobs WHERE dedupe_key=?",
+          key,
+        );
+        if (previous) return previous.id;
+        const id = randomUUID(),
+          now = Date.now();
+        const inserted = await get(
+          `INSERT INTO scrape_jobs(id,dedupe_key,kind,payload,label,user_id,status,priority,available_at,created_at)
+           VALUES (?,?,'discoverImportedBooks',?::jsonb,'Restore missing publishers',app_user_id(),'queued',-10,?,?)
+           ON CONFLICT DO NOTHING RETURNING id`,
+          id,
+          key,
+          JSON.stringify({
+            firstRow: Math.min(...ids),
+            lastRow: Math.max(...ids),
+            afterRow: 0,
+            publisherOnly: true,
+          }),
+          now,
+          now,
+        );
+        if (!inserted) return "";
+        await run(
+          "INSERT INTO scrape_job_events(job_id,created_at,message,actor_id) VALUES (?,?,'Queued because some books have no publisher',app_user_id())",
+          id,
+          now,
+        );
+        return id;
+      });
+    },
     async importDiscoveryBatch(request: {
       firstRow: number;
       lastRow: number;
       afterRow: number;
+      publisherOnly?: boolean;
     }) {
       return (
         await all(
-          `SELECT * FROM books WHERE ${owned} AND removed_at IS NULL AND id>=? AND id<=? AND id>? ORDER BY id LIMIT 26`,
+          `SELECT * FROM books WHERE ${owned} AND removed_at IS NULL AND id>=? AND id<=? AND id>?${request.publisherOnly ? " AND COALESCE(publisher,'')=''" : ""} ORDER BY id LIMIT 26`,
           request.firstRow,
           request.lastRow,
           request.afterRow,

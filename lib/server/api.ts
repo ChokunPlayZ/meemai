@@ -254,6 +254,15 @@ export function createApplicationApi(
     });
     // Metadata changes have new revision tokens; return one coherent shelf.
     if (filledMsrp) collection = await store.api.getCollection();
+    try {
+      await store.enqueuePublisherRepair(
+        collection.books
+          .filter((book) => !book.publisher && book.series.trim())
+          .map((book) => book.row),
+      );
+    } catch {
+      // Background restoration must never prevent the shelf from loading.
+    }
     await eachLimit(
       [...collection.books, ...collection.trash.map((entry) => entry.book)],
       async (book) => {
