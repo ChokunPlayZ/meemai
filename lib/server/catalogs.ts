@@ -18,6 +18,7 @@ import {
   safePublisherTitleUrl,
   safeProductUrl,
   safeBookSourceUrl,
+  BOOKSTORE_PRODUCT_URL,
   publisherKey,
   specialSet,
   parsePageCount,
@@ -802,9 +803,7 @@ export function createCatalogService(
     const productUrl =
       explicit &&
       (safeProductUrl(explicit, publisherId) ||
-        (/^https:\/\/www\.naiin\.com\/product\/detail\/\d+\/?$/.test(explicit)
-          ? explicit
-          : ""));
+        (BOOKSTORE_PRODUCT_URL.test(explicit) ? explicit : ""));
     if (explicit && !productUrl && supportedPublisher)
       throw new Error(
         "Enter this volume’s publisher product page to pull its gallery.",

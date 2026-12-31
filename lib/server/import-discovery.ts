@@ -95,7 +95,10 @@ export function createImportDiscovery(
             message: `Applying verified metadata to library row ${book.row} (${book.series}): ${errorMessage(error)}`,
             url: book.publisherUrl || details.url || undefined,
           });
-          throw error;
+          // One row's rejected metadata must not abort the whole batch.
+          warnings.add(
+            "Some books could not be updated with discovered details.",
+          );
         }
       }
       return {

@@ -336,14 +336,18 @@ export function safePublisherUrl(raw, publisher) {
   }
 }
 
+// Bookstore product pages that may be recorded as a volume's source whatever
+// its publisher is.
+export const BOOKSTORE_PRODUCT_URL =
+  /^https:\/\/(?:www\.naiin\.com\/product\/detail\/\d+|kinokuniya\.co\.th\/products\/[\w-]+)\/?$/;
+
 // A bookstore product is a source for an edition, not a claim that the store
 // published it. Learning the publisher must not invalidate an existing source.
 export function safeBookSourceUrl(raw, publisher) {
   const url = safePublisherUrl(raw, publisher);
   if (url) return url;
   const value = String(raw || "").trim();
-  return value.length <= 2000 &&
-    /^https:\/\/www\.naiin\.com\/product\/detail\/\d+\/?$/.test(value)
+  return value.length <= 2000 && BOOKSTORE_PRODUCT_URL.test(value)
     ? value
     : "";
 }
