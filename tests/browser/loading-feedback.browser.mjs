@@ -64,12 +64,16 @@ try {
     return route.continue();
   });
 
-  // Even when the initial request stalls, a prominent spinner remains visible.
+  // Even when the initial request stalls, the slim progress bar remains visible.
   await page.goto(testUrl);
   const activity = page.locator(".site-activity");
   await activity.waitFor({ state: "visible" });
   assert.match(await activity.innerText(), /Loading your library/);
-  assert.equal(await activity.locator(".loading-spinner").isVisible(), true);
+  // Only the bar is painted; the label is for screen readers, so nothing
+  // covers the controls underneath while requests are running.
+  assert.equal(await activity.locator(".site-activity-bar").isVisible(), true);
+  const status = await activity.locator('[role="status"]').boundingBox();
+  assert.ok(status.width <= 1 && status.height <= 1);
   collectionGate.resolve();
   await page.waitForFunction(() => !!window.bookCollection?.state.data);
   await activity.waitFor({ state: "hidden" });

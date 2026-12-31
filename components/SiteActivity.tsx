@@ -67,8 +67,7 @@ export default function SiteActivity() {
   return (
     <div className="site-activity" hidden={!label}>
       <div className="site-activity-bar" aria-hidden="true" />
-      <div className="site-activity-message" role="status">
-        {label && <span className="loading-spinner" aria-hidden="true" />}
+      <div className="sr-only" role="status">
         {t(label)}
       </div>
     </div>

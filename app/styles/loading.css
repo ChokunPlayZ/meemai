@@ -100,9 +100,9 @@
   animation: loading-sweep 1.4s ease-in-out infinite;
 }
 
-.site-activity-message,
-.collection-initial-loading {
+.collection-load-error {
   position: fixed;
+  z-index: 1100;
   top: 80px;
   right: 20px;
   max-width: calc(100vw - 32px);
@@ -113,19 +113,6 @@
   color: var(--primary);
   font-size: 14px;
   font-weight: 600;
-}
-
-.site-activity-message {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.collection-initial-loading {
-  z-index: 1100;
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .import-loading {
@@ -161,8 +148,7 @@
 }
 
 @media (max-width: 760px) {
-  .site-activity-message,
-  .collection-initial-loading {
+  .collection-load-error {
     top: 72px;
     right: 16px;
   }
