@@ -347,9 +347,7 @@ export function safeBookSourceUrl(raw, publisher) {
   const url = safePublisherUrl(raw, publisher);
   if (url) return url;
   const value = String(raw || "").trim();
-  return value.length <= 2000 && BOOKSTORE_PRODUCT_URL.test(value)
-    ? value
-    : "";
+  return value.length <= 2000 && BOOKSTORE_PRODUCT_URL.test(value) ? value : "";
 }
 
 export function safeProductUrl(raw, id) {

@@ -1261,6 +1261,57 @@ export function createCatalogService(
     }
   }
 
+  // A shelf title often differs from the publisher's own series name (another
+  // language, subtitle or spelling). The owned books' ISBNs are verified
+  // identities, so ask the ISBN sources what each publisher calls the series.
+  async function ownedSeriesIdentity(spec) {
+    const isbns = new Set<string>();
+    const titles: string[] = [];
+    try {
+      const { books } = await store.api.getCollection();
+      const wanted = catalogSeriesKey(spec.series);
+      for (const book of books) {
+        const isbn = canonicalIsbn(book.isbn);
+        if (
+          isbn &&
+          (catalogSeriesKey(book.series.trim() || "Untitled series") ===
+            wanted ||
+            (book.series.trim() || "Untitled series") === spec.series) &&
+          (!spec.type || normalizeBookType(book.type) === spec.type)
+        )
+          isbns.add(isbn);
+      }
+      const seen = new Set([wanted]);
+      for (const isbn of [...isbns].slice(0, 4)) {
+        const found = await lookupIsbn(isbn).catch(() => null);
+        if (!found?.found) continue;
+        for (const name of [
+          found.details.series,
+          seriesCategoryTitle(found.details.series || ""),
+          seriesCategoryTitle(found.details.title || ""),
+        ]) {
+          const key = catalogSeriesKey(name || "");
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          titles.push(String(name).trim());
+        }
+      }
+    } catch (error) {
+      if (error instanceof ScrapeInterrupted) throw error;
+    }
+    return { isbns, titles };
+  }
+  // A publisher listing is only accepted for an inferred series name when it
+  // contains one of the owned ISBNs, or cannot show ISBNs at all.
+  function catalogHasOwned(catalog, isbns: Set<string>) {
+    const listed = catalog.items.filter((item) => canonicalIsbn(item.isbn));
+    return (
+      !isbns.size ||
+      !listed.length ||
+      listed.some((item) => isbns.has(canonicalIsbn(item.isbn)))
+    );
+  }
+
   async function getSeriesCatalog(request) {
     const spec = seriesCatalogRequest(request);
     const scraper = scrapers.require(spec.publisherId);
@@ -1313,6 +1364,7 @@ export function createCatalogService(
     )
       return previous;
     let category = saved;
+    let identity: Awaited<ReturnType<typeof ownedSeriesIdentity>> | null = null;
     try {
       if (!category && !scraper.searchSeriesUrl) {
         const directory = await getSeriesCategories({
@@ -1324,6 +1376,17 @@ export function createCatalogService(
           directory.categories,
           spec.type,
         );
+        if (!category) {
+          identity = await ownedSeriesIdentity(spec);
+          for (const title of identity.titles) {
+            category = matchSeriesCategory(
+              title,
+              directory.categories,
+              spec.type,
+            );
+            if (category) break;
+          }
+        }
         if (!category)
           return {
             publisherId: spec.publisherId,
@@ -1344,14 +1407,51 @@ export function createCatalogService(
           title: spec.series,
           url: scraper.searchSeriesUrl(spec.series),
         };
-      const source =
-        "series-catalog:v1:" + spec.publisherId + ":" + category.url;
-      const catalog = await context.scrapeCache.get(
-        source,
-        { maxAge: SCRAPE_TTL.catalog, refresh: spec.refresh },
-        () => scraper.catalog(category.url, spec.refresh),
-      );
-      const snapshot = await cachedJson_(cache, "scrape:v1:" + digest(source));
+      const readCatalog = async (target) => {
+        const source =
+          "series-catalog:v1:" + spec.publisherId + ":" + target.url;
+        const read = await context.scrapeCache.get(
+          source,
+          { maxAge: SCRAPE_TTL.catalog, refresh: spec.refresh },
+          () => scraper.catalog(target.url, spec.refresh),
+        );
+        return {
+          read,
+          snapshot: await cachedJson_(cache, "scrape:v1:" + digest(source)),
+        };
+      };
+      let { read: catalog, snapshot } = await readCatalog(category);
+      // Searching the shelf title found nothing: try the publisher's own name.
+      if (!saved && catalog.search && !catalog.items.length) {
+        identity ??= await ownedSeriesIdentity(spec);
+        for (const title of identity.titles) {
+          const alternative = {
+            title,
+            url: scraper.searchSeriesUrl(title),
+          };
+          const attempt = await readCatalog(alternative);
+          if (
+            attempt.read.items.length &&
+            catalogHasOwned(attempt.read, identity.isbns)
+          ) {
+            ({ read: catalog, snapshot } = attempt);
+            category = alternative;
+            break;
+          }
+        }
+      }
+      if (identity && !saved && !catalogHasOwned(catalog, identity.isbns))
+        return {
+          publisherId: spec.publisherId,
+          series: spec.series,
+          type: spec.type,
+          items: [],
+          checkedAt: "",
+          complete: false,
+          stale: false,
+          needsSelection: true,
+          error: "",
+        };
       if (
         scraper.preserveCompleteSeries &&
         previous?.complete &&
